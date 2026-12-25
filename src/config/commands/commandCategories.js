@@ -3,6 +3,7 @@
  */
 
 export const CATEGORY_ICONS = {
+  Artemis: '⚡',
   Birthday: '🎂',
   Community: '👥',
   Core: 'ℹ️',
