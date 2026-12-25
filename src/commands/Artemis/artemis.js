@@ -1,11 +1,10 @@
 // /artemis: the intro post, saved PC specs and straight answers about tweaking.
 // It's one command with parts because Discord allows 100 commands per bot and this bot has 99 others.
-import { SlashCommandBuilder, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import { ChannelType, SlashCommandBuilder, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../../utils/logger.js';
+import { PREMIUM_URL, ULTIMATE_URL, plansEmbed } from './modules/posts.js';
 import { TERMS, MYTHS, SERVICES, AFTER_UPDATE, CONSOLE } from './modules/pcGuide.js';
 
-const PREMIUM_URL = 'https://icontweaks.mysellauth.com/product/icon-tweaks-premium-lifetime';
-const ULTIMATE_URL = 'https://icontweaks.mysellauth.com/product/icon-tweaks-free-version';
 const WHITE = 0xffffff;
 
 const prefix = (guildId) => `pcspecs:${guildId}:`;
@@ -83,7 +82,76 @@ function explainEmbed(client) {
 
 const text = (option, name, description, required = false) => option.setName(name).setDescription(description).setRequired(required).setMaxLength(60);
 
+class UserError extends Error {}
+
+/** Reads a post saved from Discohook: { content, embeds }. */
+async function readPostFile(file) {
+  if (file.size > 100_000) throw new UserError('That file is too big. Use a post saved from Discohook, or the .json file I gave you.');
+  const reply = await fetch(file.url, { signal: AbortSignal.timeout(10_000) });
+  if (!reply.ok) throw new UserError('I couldn\'t download that file. Try again.');
+  let data;
+  try {
+    data = JSON.parse((await reply.text()).replace(/^\uFEFF/, ''));
+  } catch {
+    throw new UserError('That isn\'t a valid .json file. If you edited it, check you didn\'t delete a quote or a comma.');
+  }
+  data = data?.messages?.[0]?.data ?? data;
+  const embeds = Array.isArray(data?.embeds) ? data.embeds.slice(0, 10) : [];
+  const content = typeof data?.content === 'string' ? data.content.slice(0, 2000) : '';
+  if (!embeds.length && !content) throw new UserError('There\'s no post in that file.');
+  return { content, embeds };
+}
+
 const parts = {
+  /** Staff only: the bot posts a message, or updates one it posted before. */
+  async post(interaction, client) {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+      await interaction.reply({ content: 'Only staff with **Manage Server** can post as the bot.', flags: MessageFlags.Ephemeral });
+      return;
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+      const o = interaction.options;
+      const what = o.getString('what');
+      const file = o.getAttachment('file');
+      if (what === 'file' && !file) throw new UserError('Add your .json file in the **file** box.');
+      const body = what === 'file'
+        ? await readPostFile(file)
+        : { content: '', embeds: [what === 'plans' ? plansEmbed() : explainEmbed(client)] };
+
+      const link = o.getString('update');
+      if (link) {
+        const ids = link.match(/channels\/(\d+)\/(\d+)\/(\d+)/);
+        if (!ids || ids[1] !== interaction.guildId) throw new UserError('In **update**, paste the link of a post in this server: right-click it, then Copy Message Link.');
+        const channel = await client.channels.fetch(ids[2]);
+        const old = await channel.messages.fetch(ids[3]);
+        if (old.author.id !== client.user.id) throw new UserError('I can only change my own posts, not webhook posts. Leave **update** empty to make a new one.');
+        await old.edit({ ...body, allowedMentions: { parse: [] } });
+        await interaction.editReply({ content: `Updated: ${old.url}` });
+        return;
+      }
+
+      const ping = o.getBoolean('ping-everyone') === true;
+      if (ping && !interaction.memberPermissions.has(PermissionFlagsBits.MentionEveryone)) throw new UserError('You don\'t have permission to ping everyone.');
+      const text = body.content.replace(/@(everyone|here)/g, '').trim();
+      const channel = o.getChannel('channel') ?? interaction.channel;
+      const sent = await channel.send({
+        content: `${ping ? '@everyone ' : ''}${text}`.trim(),
+        embeds: body.embeds,
+        allowedMentions: { parse: ping ? ['everyone'] : [] },
+      });
+      await interaction.editReply({ content: `Posted: ${sent.url}` });
+    } catch (error) {
+      let reason;
+      if (error instanceof UserError) reason = error.message;
+      else if ([50001, 50013].includes(error.code)) reason = 'I\'m not allowed to post there. Give me **View Channel**, **Send Messages** and **Embed Links** in that channel.';
+      else if (error.code === 10008) reason = 'I couldn\'t find that post.';
+      else if (error.code === 50035) reason = 'Discord didn\'t accept that post. Part of it is probably too long or empty.';
+      else throw error;
+      await interaction.editReply({ content: reason });
+    }
+  },
+
   async explain(interaction, client) {
     // Staff post it for everyone; anyone else sees it privately, so it can't be used to spam.
     const staff = interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
@@ -189,6 +257,16 @@ export default {
     .setDescription('What this bot can do, your PC specs and straight answers about tweaks')
     .setDMPermission(false)
     .addSubcommand((s) => s.setName('explain').setDescription('What this bot can do'))
+    .addSubcommand((s) => s.setName('post').setDescription('Staff: post a message as the bot')
+      .addStringOption((o) => o.setName('what').setDescription('Which post').setRequired(true).addChoices(
+        { name: 'Premium & Ultimate', value: 'plans' },
+        { name: 'Bot intro', value: 'explain' },
+        { name: 'My own .json file', value: 'file' },
+      ))
+      .addChannelOption((o) => o.setName('channel').setDescription('Leave empty for this channel').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+      .addAttachmentOption((o) => o.setName('file').setDescription('Your .json file, if you picked that'))
+      .addBooleanOption((o) => o.setName('ping-everyone').setDescription('Notify the whole server'))
+      .addStringOption((o) => o.setName('update').setDescription('Link to one of my posts, to change it instead of making a new one')))
     .addSubcommand((s) => s.setName('specs').setDescription('Save your PC and get quick tips')
       .addStringOption((o) => text(o, 'cpu', 'Like i5-14400F', true))
       .addStringOption((o) => text(o, 'gpu', 'Like RTX 5060', true))
