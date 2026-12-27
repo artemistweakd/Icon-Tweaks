@@ -1,10 +1,10 @@
 // Ready-made posts for /artemis post. Change the text, prices and links here.
-export const PREMIUM_URL = 'https://icontweaks.mysellauth.com/product/icon-tweaks-premium-lifetime';
-export const ULTIMATE_URL = 'https://icontweaks.mysellauth.com/product/icon-tweaks-free-version';
+export const PREMIUM_URL = 'https://artemistweaks.artemistweakss.workers.dev/#premium';
+export const ULTIMATE_URL = 'https://artemistweaks.artemistweakss.workers.dev/#ultimate';
 
 const PREMIUM_PRICE = '$14.99';
-const ULTIMATE_PRICE = '$24.99';
-const ULTIMATE_TWEAKS = 48;
+const ULTIMATE_PRICE = '$29.99';
+const ULTIMATE_TWEAKS = 49;
 
 export const plansEmbed = () => ({
   color: 0x2b2d31,
