@@ -2,7 +2,7 @@
 // It's one command with parts because Discord allows 100 commands per bot and this bot has 99 others.
 import { ChannelType, SlashCommandBuilder, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../../utils/logger.js';
-import { PREMIUM_URL, ULTIMATE_URL, plansEmbed } from './modules/posts.js';
+import { SITE_URL, PREMIUM_URL, ULTIMATE_URL, ZERO_DELAY_URL, plansEmbed, zeroDelayEmbed } from './modules/posts.js';
 import { TERMS, MYTHS, SERVICES, AFTER_UPDATE, CONSOLE } from './modules/pcGuide.js';
 
 const WHITE = 0xffffff;
@@ -67,7 +67,7 @@ function explainEmbed(client) {
     },
     {
       name: '⚡ Get Artemis Tweaks',
-      value: `💎 [Premium](${PREMIUM_URL})  •  👑 [Ultimate](${ULTIMATE_URL})`,
+      value: `💎 [Premium](${PREMIUM_URL})  •  👑 [Ultimate](${ULTIMATE_URL})  •  ⚡ [Zero Delay](${ZERO_DELAY_URL})\n🌐 [artemistweaks.com](${SITE_URL})`,
     },
   ];
   if (/^\d+$/.test(status ?? '')) {
@@ -117,7 +117,7 @@ const parts = {
       if (what === 'file' && !file) throw new UserError('Add your .json file in the **file** box.');
       const body = what === 'file'
         ? await readPostFile(file)
-        : { content: '', embeds: [what === 'plans' ? plansEmbed() : explainEmbed(client)] };
+        : { content: '', embeds: [what === 'plans' ? plansEmbed() : what === 'zero' ? zeroDelayEmbed() : explainEmbed(client)] };
 
       const link = o.getString('update');
       if (link) {
@@ -260,6 +260,7 @@ export default {
     .addSubcommand((s) => s.setName('post').setDescription('Staff: post a message as the bot')
       .addStringOption((o) => o.setName('what').setDescription('Which post').setRequired(true).addChoices(
         { name: 'Premium & Ultimate', value: 'plans' },
+        { name: 'Zero Delay', value: 'zero' },
         { name: 'Bot intro', value: 'explain' },
         { name: 'My own .json file', value: 'file' },
       ))
